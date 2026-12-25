@@ -1,17 +1,8 @@
 """
-cocotb-тесты тракта video_proc: RGB -> оттенки серого -> свёртка 3x3 -> порог.
+cocotb-тесты тракта video_proc.
 
-Запуск из cctb_bld:
-    make run TOPLEVEL=video_proc
-    THRESHOLD=100 make run TOPLEVEL=video_proc TESTCASE=test_picture
-
-THRESHOLD - порог для test_picture (0..255, по умолчанию 64).
-
-Тест подаёт видеопоток с HS/VS и на каждом такте сравнивает hs_o, vs_o,
-valid_o и y_o с Python-моделью, то есть проверяет и данные, и положение
-каждого пикселя. Размер кадра и тайминги берутся из параметров DUT.
-
-Код совместим с Python 3.6 (cocotb 1.9.2 в cctb_bld).
+Запуск из cctb_bld: make run TOPLEVEL=video_proc
+THRESHOLD - порог для test_picture (по умолчанию 64).
 """
 
 import os
@@ -22,18 +13,18 @@ import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import FallingEdge
 
-H_FP = 16               # front porch: DUT его не знает, значение может быть любым
-V_FP = 10               # (H_FP не меньше LATENCY: порог меняется между строками)
-GRAY_LATENCY = 3        # тактов от входного пикселя до внутреннего сигнала gray
+H_FP = 16               # front porch, не меньше LATENCY
+V_FP = 10
+GRAY_LATENCY = 3
 
 
 def rgb2gray(r, g, b):
-    """Целочисленная аппроксимация из src/rgb2gray.sv."""
+    """Аппроксимация из src/rgb2gray.sv."""
     return (77 * r + 150 * g + 29 * b + 128) >> 8
 
 
 def convolve(gray):
-    """Свёртка с обрезкой краёв: out[y][x] - отклик для центра (x+1, y+1)."""
+    """out[y][x] - отклик для центра (x+1, y+1)."""
     kernel = ((-1, -1, -1), (-1, 8, -1), (-1, -1, -1))
     out = []
     for y in range(len(gray) - 2):
@@ -58,11 +49,11 @@ class VideoTB(object):
         self.v_start = self.v_sync + self.v_bp
         self.h_total = self.h_start + self.w + H_FP
         self.v_total = self.v_start + self.h + V_FP
-        self.expected = deque()     # (hs, vs, valid, y) для тактов, ещё не вышедших из конвейера
-        self.gray_in = None         # deque входных пикселей для проверки gray
+        self.expected = deque()
+        self.gray_in = None
         self.gray_checked = 0
         self.driven = {}
-        self.received = []          # принятые биты y_o текущего кадра
+        self.received = []
 
     async def start(self):
         self.drive("hs_i", 1 - self.hs_pol)
@@ -73,7 +64,7 @@ class VideoTB(object):
         await self.idle(self.latency + 2)
 
     def drive(self, name, value):
-        if self.driven.get(name) != value:      # лишние записи заметно тормозят симуляцию
+        if self.driven.get(name) != value:
             self.driven[name] = value
             getattr(self.dut, name).value = value
 
@@ -82,7 +73,7 @@ class VideoTB(object):
             self.drive(name, value)
 
     async def tick(self, hs, vs, rgb, valid=0, y=0, active=False):
-        """Один такт: проверить выходы, затем выставить входы. hs/vs: 1 = импульс активен."""
+        """Один такт: проверить выходы, затем выставить входы."""
         dut = self.dut
         await FallingEdge(dut.pixel_clk_i)
         if len(self.expected) == self.latency:
@@ -118,14 +109,7 @@ class VideoTB(object):
             await self.tick(0, 0, (0, 0, 0))
 
     async def send_frame(self, img, threshold, vs_offset=0, lines=None):
-        """
-        Подать кадр и проверить выход на каждом такте.
-
-        threshold - число или список порогов по строкам кадра;
-        vs_offset - задержка фронтов VS относительно фронта HS, тактов;
-        lines     - (первая, последняя+1) строки развёртки, если нужен неполный кадр.
-        Возвращает (отклики свёртки, принятые биты y_o).
-        """
+        """Подать кадр (или строки развёртки lines) с проверкой выхода на каждом такте."""
         conv = model(img)
         self.received = []
         first, last = lines or (0, self.v_total)
@@ -137,14 +121,13 @@ class VideoTB(object):
             if isinstance(threshold, list):
                 thr = threshold[y] if in_frame else 0
             self.drive("threshold_i", thr)
-            blank = tuple(random.randrange(256) for _ in range(3))      # мусор вне кадра
+            blank = tuple(random.randrange(256) for _ in range(3))
             for pos in range(self.h_total):
                 x = pos - self.h_start
                 vs_pos = line * self.h_total + pos - vs_offset
                 hs = int(pos < self.h_sync)
                 vs = int(locked and 0 <= vs_pos < self.v_sync * self.h_total)
                 if in_frame and 0 <= x < self.w:
-                    # окно собирается с приходом своего правого нижнего пикселя
                     valid = int(locked and x >= 2 and y >= 2)
                     bit = int(valid and conv[y - 2][x - 2] > thr)
                     await self.tick(hs, vs, img[y][x], valid, bit, True)
@@ -153,7 +136,7 @@ class VideoTB(object):
         return conv, self.received
 
     def random_image(self, contrast):
-        """Шум с заданным размахом вокруг случайного цвета."""
+        """Шум с размахом contrast вокруг случайного цвета."""
         base = [random.randint(0, 255 - contrast) for _ in range(3)]
         return [[tuple(c + random.randint(0, contrast) for c in base)
                  for _ in range(self.w)] for _ in range(self.h)]
@@ -166,16 +149,9 @@ class VideoTB(object):
         assert len(received) == size, "принято %d пикселей, ожидалось %d" % (len(received), size)
 
 
-# =============================================================================
-# Тесты
-# =============================================================================
-
 @cocotb.test()
 async def test_start_without_vsync(dut):
-    """
-    Включение посреди кадра: до первого фронта VS valid_o=0. Затем оборванный
-    кадр и сразу за ним полный - полный обрабатывается верно.
-    """
+    """До первого фронта VS valid_o=0; кадр после оборванного кадра верен."""
     tb = VideoTB(dut)
     await tb.start()
     middle = tb.v_start + tb.h // 2
@@ -188,7 +164,7 @@ async def test_start_without_vsync(dut):
 
 @cocotb.test()
 async def test_grayscale(dut):
-    """Сигнал gray отличается от точной формулы Y меньше чем на 1 градацию."""
+    """gray отличается от точной формулы меньше чем на 1."""
     tb = VideoTB(dut)
     await tb.start()
     img = tb.random_image(255)
@@ -203,11 +179,7 @@ async def test_grayscale(dut):
 
 @cocotb.test()
 async def test_random_frames(dut):
-    """
-    Случайные кадры подряд. Порог берётся равным одному из откликов свёртки,
-    чтобы проверить границу сравнения. Фронт VS совпадает с фронтом HS или
-    приходит в начале активной части строки.
-    """
+    """Случайные кадры, порог равен одному из откликов свёртки."""
     tb = VideoTB(dut)
     await tb.start()
     for contrast, vs_offset in ((255, 0), (20, tb.h_start)):
@@ -222,7 +194,7 @@ async def test_random_frames(dut):
 
 @cocotb.test()
 async def test_threshold_control(dut):
-    """Порог управляется с порта на ходу: в каждой строке кадра он свой."""
+    """Свой порог в каждой строке кадра."""
     tb = VideoTB(dut)
     await tb.start()
     thresholds = [0, 255, 0, 255] + [random.randrange(256) for _ in range(tb.h - 4)]
@@ -232,7 +204,7 @@ async def test_threshold_control(dut):
 
 @cocotb.test()
 async def test_flat_and_dot(dut):
-    """Однотонный кадр даёт одни нули даже при пороге 0; яркая точка - ровно одну единицу."""
+    """Однотонный кадр даёт нули, яркая точка - ровно одну единицу."""
     tb = VideoTB(dut)
     await tb.start()
     img = tb.flat_image((200, 100, 50))
@@ -249,7 +221,7 @@ async def test_flat_and_dot(dut):
 
 @cocotb.test()
 async def test_picture(dut):
-    """Наглядный прогон: вход сохраняется в picture_in.ppm, выход - в picture_out.pgm."""
+    """Сохраняет picture_in.ppm и picture_out.pgm."""
     threshold = int(os.environ.get("THRESHOLD", "").strip() or "64", 0)
     assert 0 <= threshold <= 255, "THRESHOLD=%d: нужно число от 0 до 255" % threshold
     tb = VideoTB(dut)
@@ -260,11 +232,11 @@ async def test_picture(dut):
     for y in range(h):
         for x in range(w):
             if w // 10 <= x < w * 4 // 10 and h // 5 <= y < h * 3 // 5:
-                img[y][x] = (220, 60, 40)                                   # прямоугольник
+                img[y][x] = (220, 60, 40)
             if (x - w * 7 // 10) ** 2 + (y - h // 2) ** 2 < (h // 4) ** 2:
-                img[y][x] = (240, 220, 80)                                  # круг
+                img[y][x] = (240, 220, 80)
             if abs(x * h - (h - y) * w) < w * h // 100:
-                img[y][x] = (230, 230, 230)                                 # диагональ
+                img[y][x] = (230, 230, 230)
 
     _, received = await tb.send_frame(img, threshold)
     tb.check_size(received)
