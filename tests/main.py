@@ -2,11 +2,15 @@
 cocotb-тесты тракта video_proc.
 
 Запуск из cctb_bld: make run TOPLEVEL=video_proc
-THRESHOLD - порог для test_picture (по умолчанию 64).
+Для test_picture:
+THRESHOLD - порог (по умолчанию 64);
+PICTURE - абсолютный путь к своему PNG (по умолчанию tests/picture.png).
 """
 
 import os
 import random
+import struct
+import zlib
 from collections import deque
 
 import cocotb
@@ -16,6 +20,7 @@ from cocotb.triggers import FallingEdge
 H_FP = 16               # front porch, не меньше LATENCY
 V_FP = 10
 GRAY_LATENCY = 3
+PICTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "picture.png")
 
 
 def rgb2gray(r, g, b):
@@ -36,6 +41,56 @@ def convolve(gray):
 
 def model(img):
     return convolve([[rgb2gray(*p) for p in row] for row in img])
+
+
+def read_png(path):
+    """Строки пикселей (r, g, b). Только 8 бит на канал без interlace, альфа отбрасывается."""
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "%s: это не PNG" % path
+    chunks, pos = {}, 8
+    while pos < len(data):
+        size, name = struct.unpack(">I4s", data[pos:pos + 8])
+        chunks[name] = chunks.get(name, b"") + data[pos + 8:pos + 8 + size]
+        pos += size + 12
+    w, h, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
+    assert depth == 8 and not interlace, "%s: нужен PNG 8 бит на канал без interlace" % path
+    n = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]   # байт на пиксель
+    raw = zlib.decompress(chunks[b"IDAT"])
+    img, prev = [], bytearray(w * n)
+    for y in range(h):
+        start = y * (w * n + 1)
+        kind, row = raw[start], bytearray(raw[start + 1:start + 1 + w * n])
+        for i in range(w * n if kind else 0):
+            a, c = (row[i - n], prev[i - n]) if i >= n else (0, 0)
+            b = prev[i]
+            if kind == 1:
+                pred = a
+            elif kind == 2:
+                pred = b
+            elif kind == 3:
+                pred = (a + b) // 2
+            else:                               # Paeth
+                pred = min((a, b, c), key=lambda v: abs(a + b - c - v))
+            row[i] = (row[i] + pred) & 255
+        prev = row
+        if color == 3:
+            row = b"".join(chunks[b"PLTE"][3 * v:3 * v + 3] for v in row)
+        step = 3 if color == 3 else n
+        r, g, b = (0, 1, 2) if step >= 3 else (0, 0, 0)
+        img.append(list(zip(row[r::step], row[g::step], row[b::step])))
+    return img
+
+
+def write_png(path, w, h, color, pixels):
+    """color: 0 - оттенки серого, 2 - RGB; pixels - байты подряд."""
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+    size = len(pixels) // h
+    raw = b"".join(b"\0" + pixels[y * size:(y + 1) * size] for y in range(h))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
 class VideoTB(object):
@@ -221,29 +276,20 @@ async def test_flat_and_dot(dut):
 
 @cocotb.test()
 async def test_picture(dut):
-    """Сохраняет picture_in.ppm и picture_out.pgm."""
+    """Обрабатывает PNG, сохраняет picture_in.png и picture_out.png."""
     threshold = int(os.environ.get("THRESHOLD", "").strip() or "64", 0)
     assert 0 <= threshold <= 255, "THRESHOLD=%d: нужно число от 0 до 255" % threshold
     tb = VideoTB(dut)
     await tb.start()
 
     w, h = tb.w, tb.h
-    img = [[(40, 60 + 60 * y // h, 120) for _ in range(w)] for y in range(h)]
-    for y in range(h):
-        for x in range(w):
-            if w // 10 <= x < w * 4 // 10 and h // 5 <= y < h * 3 // 5:
-                img[y][x] = (220, 60, 40)
-            if (x - w * 7 // 10) ** 2 + (y - h // 2) ** 2 < (h // 4) ** 2:
-                img[y][x] = (240, 220, 80)
-            if abs(x * h - (h - y) * w) < w * h // 100:
-                img[y][x] = (230, 230, 230)
+    src = read_png(os.environ.get("PICTURE", "").strip() or PICTURE)
+    img = [[src[y * len(src) // h][x * len(src[0]) // w] for x in range(w)] for y in range(h)]
 
     _, received = await tb.send_frame(img, threshold)
     tb.check_size(received)
 
-    with open("picture_in.ppm", "wb") as f:
-        f.write(b"P6 %d %d 255\n" % (w, h) + bytes(c for row in img for p in row for c in p))
-    with open("picture_out.pgm", "wb") as f:
-        f.write(b"P5 %d %d 255\n" % (w - 2, h - 2) + bytes(255 * bit for bit in received))
-    dut._log.info("Порог %d: единиц %d из %d; картинки: %s/picture_{in.ppm,out.pgm}",
+    write_png("picture_in.png", w, h, 2, bytes(c for row in img for p in row for c in p))
+    write_png("picture_out.png", w - 2, h - 2, 0, bytes(255 * bit for bit in received))
+    dut._log.info("Порог %d: единиц %d из %d; картинки: %s/picture_{in,out}.png",
                   threshold, sum(received), len(received), os.getcwd())

@@ -12,6 +12,7 @@ src/conv3x3.sv       свёртка 3x3 на двух строчных буфе�
 src/threshold.sv     порог
 src/video_proc.sv    верхний уровень
 tests/main.py        тесты тракта (с Python-моделью)
+tests/picture.png    картинка для test_picture
 lst/                 списки исходников и путей для cctb_bld
 cctb_bld/            билд-система (git-сабмодуль)
 ```
@@ -82,6 +83,9 @@ make run TOPLEVEL=video_proc TESTCASE=test_flat_and_dot
 # картинка с другим порогом (по умолчанию 64)
 THRESHOLD=100 make run TOPLEVEL=video_proc TESTCASE=test_picture
 
+# своя картинка: PNG 8 бит на канал без interlace, путь абсолютный
+PICTURE=/path/to/my.png make run TOPLEVEL=video_proc TESTCASE=test_picture
+
 # маленький кадр - намного быстрее
 COMPILE_ARGS="-defparam video_proc.H_ACTIVE=64 -defparam video_proc.V_ACTIVE=48" \
     make run TOPLEVEL=video_proc
@@ -106,7 +110,7 @@ make clean_run   # удалить артефакты прогона
 | `test_random_frames` | случайные кадры подряд, порог равен одному из откликов свёртки, два положения фронта VS |
 | `test_threshold_control` | порог меняется с порта в каждой строке |
 | `test_flat_and_dot` | однотонный кадр даёт нули, яркая точка - ровно одну единицу |
-| `test_picture` | наглядный прогон: `picture_in.ppm` → `picture_out.pgm` в папке запуска (для cctb_bld это `cctb_bld/tmp/run`, её удаляет `make clean_run`) |
+| `test_picture` | наглядный прогон: `tests/picture.png`, растянутая до размера кадра (`picture_in.png`) → контуры (`picture_out.png`) в папке запуска (для cctb_bld это `cctb_bld/tmp/run`, её удаляет `make clean_run`) |
 
 ## Локальный запуск без Xcelium (Icarus Verilog)
 
