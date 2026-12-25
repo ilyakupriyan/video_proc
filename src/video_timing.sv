@@ -1,20 +1,4 @@
-// -----------------------------------------------------------------------------
-// video_timing: восстановление координат пикселя по HS/VS.
-//
-// Во входном интерфейсе нет сигнала data enable, поэтому активная область
-// отсчитывается от передних фронтов синхроимпульсов по известным таймингам:
-//   строка: | H_SYNC | H_BP | H_ACTIVE | front porch |
-//   кадр:   | V_SYNC | V_BP | V_ACTIVE | front porch |
-// Front porch задавать не нужно: счётчики перезапускаются следующим фронтом.
-//
-// Фронт VS может совпадать с фронтом HS или приходить позже него, но до
-// следующего фронта HS: номер строки считается по фронтам HS после фронта VS.
-//
-// Сброса в задании нет: до первого фронта VS счётчик строк стоит в V_END,
-// то есть «вне кадра», и de_o=0.
-//
-// Латентность 1 такт (r_i -> r_o и координаты к нему).
-// -----------------------------------------------------------------------------
+// Координаты пикселя по HS/VS. До первого фронта VS de_o = 0.
 module video_timing #(
     parameter int H_ACTIVE = 640,
     parameter int H_SYNC   = 96,
@@ -35,8 +19,8 @@ module video_timing #(
     input  logic [7:0]          g_i   ,
     input  logic [7:0]          b_i   ,
 
-    output logic                de_o  ,         // пиксель активной области
-    output logic [X_WIDTH-1:0]  x_o   ,         // координаты, валидны при de_o=1
+    output logic                de_o  ,
+    output logic [X_WIDTH-1:0]  x_o   ,
     output logic [Y_WIDTH-1:0]  y_o   ,
     output logic [7:0]          r_o   ,
     output logic [7:0]          g_o   ,
@@ -62,7 +46,6 @@ module video_timing #(
     assign hs_start = (hs_i == HS_POL) && (hs_q != HS_POL);
     assign vs_start = (vs_i == VS_POL) && (vs_q != VS_POL);
 
-    // Счётчики насыщаются в *_END и ждут следующего синхроимпульса
     always_ff @(posedge clk_i) begin
         hs_q <= hs_i;
         vs_q <= vs_i;
