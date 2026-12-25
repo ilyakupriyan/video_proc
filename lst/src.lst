@@ -1,0 +1,6 @@
+src/video_timing.sv
+src/rgb2gray.sv
+src/line_buffer.sv
+src/conv3x3.sv
+src/threshold.sv
+src/video_proc.sv

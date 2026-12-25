@@ -1,0 +1,3 @@
+[submodule "cctb_bld"]
+	path = cctb_bld
+	url = git@gitlab.borisblade.ru:miet-yadro/learning/cctb_bld.git
