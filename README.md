@@ -14,9 +14,13 @@ src/video_proc.sv    верхний уровень
 tests/main.py        тесты тракта (с Python-моделью)
 tests/picture.png    фотография для test_picture
 tests/picture_out.png  результат её прогона через video_proc
+docs/video_proc.pdf  подробный разбор RTL и тестов
 lst/                 списки исходников и путей для cctb_bld
 cctb_bld/            билд-система (git-сабмодуль)
 ```
+
+Назначение каждого блока, каждого сигнала и каждой тестовой функции описано в
+[docs/video_proc.pdf](docs/video_proc.pdf).
 
 ## Интерфейс
 
