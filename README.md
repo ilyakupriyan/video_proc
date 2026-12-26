@@ -12,7 +12,7 @@ src/conv3x3.sv       свёртка 3x3 на двух строчных буфе�
 src/threshold.sv     порог
 src/video_proc.sv    верхний уровень
 tests/main.py        тесты тракта (с Python-моделью)
-tests/picture.png    картинка для test_picture
+tests/picture.png    фотография для test_picture
 lst/                 списки исходников и путей для cctb_bld
 cctb_bld/            билд-система (git-сабмодуль)
 ```
@@ -111,6 +111,10 @@ make clean_run   # удалить артефакты прогона
 | `test_threshold_control` | порог меняется с порта в каждой строке |
 | `test_flat_and_dot` | однотонный кадр даёт нули, яркая точка - ровно одну единицу |
 | `test_picture` | наглядный прогон: `tests/picture.png`, растянутая до размера кадра (`picture_in.png`) → контуры (`picture_out.png`) в папке запуска (для cctb_bld это `cctb_bld/tmp/run`, её удаляет `make clean_run`) |
+
+`tests/picture.png` - фрагмент 640×480 фотографии `kodim21` из набора
+[Kodak Lossless True Color Image Suite](https://r0k.us/graphics/kodak/). По
+словам автора сайта, Kodak разрешила использовать эти снимки без ограничений.
 
 ## Локальный запуск без Xcelium (Icarus Verilog)
 
