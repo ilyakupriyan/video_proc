@@ -13,6 +13,7 @@ src/threshold.sv     порог
 src/video_proc.sv    верхний уровень
 tests/main.py        тесты тракта (с Python-моделью)
 tests/picture.png    фотография для test_picture
+tests/picture_out.png  результат её прогона через video_proc
 lst/                 списки исходников и путей для cctb_bld
 cctb_bld/            билд-система (git-сабмодуль)
 ```
@@ -112,9 +113,17 @@ make clean_run   # удалить артефакты прогона
 | `test_flat_and_dot` | однотонный кадр даёт нули, яркая точка - ровно одну единицу |
 | `test_picture` | наглядный прогон: `tests/picture.png`, растянутая до размера кадра (`picture_in.png`) → контуры (`picture_out.png`) в папке запуска (для cctb_bld это `cctb_bld/tmp/run`, её удаляет `make clean_run`) |
 
-`tests/picture.png` - фрагмент 640×480 фотографии `kodim21` из набора
+`tests/picture.png` - фрагмент 640×480 фотографии `kodim20` из набора
 [Kodak Lossless True Color Image Suite](https://r0k.us/graphics/kodak/). По
 словам автора сайта, Kodak разрешила использовать эти снимки без ограничений.
+
+Результат прогона через `video_proc` (640×480, порог 64) лежит в
+`tests/picture_out.png`. Это пример для просмотра: тест его не читает и не
+обновляет.
+
+| Вход | Выход |
+| --- | --- |
+| ![Вход](tests/picture.png) | ![Контуры](tests/picture_out.png) |
 
 ## Локальный запуск без Xcelium (Icarus Verilog)
 
