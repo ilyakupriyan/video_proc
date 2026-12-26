@@ -15,7 +15,7 @@ from collections import deque
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge
 
 H_FP = 16               # front porch, не меньше LATENCY
 V_FP = 10
@@ -110,12 +110,15 @@ class VideoTB(object):
         self.driven = {}
         self.received = []
 
-    async def start(self):
+    async def start(self, settle=True):
+        """settle - выждать без проверки строку, оборванную упавшим тестом (сброса у тракта нет)."""
         self.drive("hs_i", 1 - self.hs_pol)
         self.drive("vs_i", 1 - self.vs_pol)
         self.drive_rgb((0, 0, 0))
         self.drive("threshold_i", 0)
         cocotb.start_soon(Clock(self.dut.pixel_clk_i, 10, units="ns").start())
+        if settle:
+            await ClockCycles(self.dut.pixel_clk_i, self.h_total)
         await self.idle(self.latency + 2)
 
     def drive(self, name, value):
@@ -208,7 +211,7 @@ class VideoTB(object):
 async def test_start_without_vsync(dut):
     """До первого фронта VS valid_o=0; кадр после оборванного кадра верен."""
     tb = VideoTB(dut)
-    await tb.start()
+    await tb.start(settle=False)                # проверка с первых тактов после включения
     middle = tb.v_start + tb.h // 2
     _, received = await tb.send_frame(tb.random_image(255), 0, lines=(middle, middle + 5))
     assert not received
